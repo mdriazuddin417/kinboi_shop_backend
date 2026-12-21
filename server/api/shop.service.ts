@@ -32,16 +32,19 @@ export class ShopService {
     @Inject(StoreRepository) private readonly repository: StoreRepository,
   ) {}
 
-  view(token: string) {
-    const store = this.repository.snapshot;
+  async view(token: string) {
+    const store = await this.repository.getSnapshot();
     return shopView(store, currentUser(store, token));
   }
 
   async execute(body: ActionBody, token: string): Promise<ActionResult> {
     const { action } = body;
-    const snapshot = this.repository.snapshot;
-    if (action === "quote") return { data: quote(snapshot, body) };
+    if (action === "quote") {
+      const snapshot = await this.repository.getSnapshot();
+      return { data: quote(snapshot, body) };
+    }
     if (action === "track") {
+      const snapshot = await this.repository.getSnapshot();
       return {
         data: track(snapshot.orders, body, currentUser(snapshot, token)),
       };

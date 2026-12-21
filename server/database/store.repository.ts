@@ -27,15 +27,37 @@ export class StoreRepository implements OnModuleInit, OnModuleDestroy {
       await this.client.connect();
       this.collection = this.client.db().collection<StoreDocument>("stores");
       const store = await this.collection.findOne({ _id: STORE_ID });
-      this.state = store ?? (await this.initializeStore());
-      for (const product of this.state.products) {
-        product.details ??= "";
-        product.variants ??= "";
-      }
+      this.state = this.normalize(store ?? (await this.initializeStore()));
     } catch (error) {
       await this.client.close();
       throw error;
     }
+  }
+
+  private normalize(store: StoreDocument): StoreDocument {
+    for (const product of store.products) {
+      product.details ??= "";
+      product.variants ??= "";
+    }
+    return store;
+  }
+
+  private async syncLatest(): Promise<StoreDocument> {
+    const meta = await this.collection.findOne<{ _id: string; version: number }>(
+      { _id: STORE_ID },
+      { projection: { version: 1 } },
+    );
+    if (!meta) {
+      this.state = this.normalize(await this.initializeStore());
+      return this.state;
+    }
+    if (this.state && meta.version === this.state.version) {
+      return this.state;
+    }
+    const latest = await this.collection.findOne({ _id: STORE_ID });
+    if (!latest) throw new Error("Shop document missing");
+    this.state = this.normalize(latest);
+    return this.state;
   }
 
   private async initializeStore() {
@@ -50,6 +72,11 @@ export class StoreRepository implements OnModuleInit, OnModuleDestroy {
   }
 
   get snapshot(): Readonly<Store> {
+    return this.state;
+  }
+
+  async getSnapshot(): Promise<Readonly<Store>> {
+    await this.syncLatest();
     return this.state;
   }
 
@@ -81,7 +108,7 @@ export class StoreRepository implements OnModuleInit, OnModuleDestroy {
       if (result.matchedCount) return;
       const latest = await this.collection.findOne({ _id: STORE_ID });
       if (!latest) throw new Error("Shop document missing");
-      this.state = latest;
+      this.state = this.normalize(latest);
     } catch (cause) {
       throw new InternalServerErrorException("Storage error", { cause });
     }
