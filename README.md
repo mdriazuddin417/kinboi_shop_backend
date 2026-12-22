@@ -45,10 +45,23 @@ Run `npm test` with the MongoDB server executable `mongod` on your PATH. The sui
 | `quote`, `checkout` | Validate the basket, shipping fee, coupon and total, then reserve stock on checkout |
 | `track`, `status` | Find orders, request returns and apply allowed status changes |
 | `review`, `support` | Submit a product review or a support ticket |
+| `metaAdsSearch` | Search and paginate Meta Ads Archive results for the admin competitor-research modal |
+| `competitorWebSearch` | Search competitor product pages and listed prices for the admin modal |
 | `signUpload` | Authorize a single product image or video upload as an administrator |
 | `save`, `delete`, `toggle` | Manage shop records as an administrator |
 
 Checkout accepts an optional `pin` array in latitude, longitude order. Coordinates are validated and retained with the order and appear in authorized order lookups. Include location data in your retention and deletion procedures.
+
+## Competitor ad and price research
+
+The product comparison modal performs two independent searches:
+
+- Meta Ads Library search uses `META_LIBRARY_TOKEN` and `META_VERSION` on the backend.
+- Competitor product search uses `SERPAPI_KEY` for Google Shopping.
+
+Set `SERPAPI_KEY` in the private backend `.env` file and restart the API. Do not put credentials in `.env.example`; it is a blank template. Meta and web search results remain separate so an unavailable Meta API does not disable competitor product listings. The modal can also open the Facebook Ads Library in a new tab with the current product title prefilled.
+
+Google Shopping results return external listing links and may include prices. Prices shown as research data are not guaranteed and should be verified on the listing before saving.
 
 ## Product media
 

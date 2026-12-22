@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { title, amount, description } from "../../common/validation";
+import { amount, description, title } from "../../common/validation";
 
 export type OptionRow = z.infer<typeof matrix>[number];
 const value = z
@@ -115,6 +115,35 @@ export const productSchema = z.object({
   stock: amount,
   description,
   details: z.string().trim().max(6000).optional(),
+  seoTitle: z.string().trim().max(70).optional(),
+  seoDescription: z.string().trim().max(170).optional(),
+  faqs: z
+    .array(
+      z.object({
+        question: z.string().trim().min(1).max(180),
+        answer: z.string().trim().min(1).max(600),
+      }),
+    )
+    .max(8)
+    .optional(),
+  competitorPrices: z
+    .array(
+      z.object({
+        competitor: z.string().trim().min(1).max(120),
+        price: amount.min(1),
+        url: z
+          .string()
+          .trim()
+          .max(800)
+          .url()
+          .refine((value) => value.startsWith("https://"), "Use an HTTPS URL")
+          .optional(),
+        notes: z.string().trim().max(300).optional(),
+        checkedAt: z.number().int().positive(),
+      }),
+    )
+    .max(30)
+    .optional(),
   options: matrix.optional(),
   variants: z
     .string()

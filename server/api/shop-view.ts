@@ -22,6 +22,7 @@ export function shopView(store: Readonly<Store>, user?: User) {
               source_suggested,
               source_available,
               source_synced_at,
+              competitorPrices,
               ...product
             }) => product,
           ),

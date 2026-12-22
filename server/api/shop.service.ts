@@ -1,31 +1,34 @@
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import type { ActionBody } from "../common/validation";
 import { StoreRepository } from "../database/store.repository";
-import {
-  cleanUploads,
-  due,
-  reconcileUploads,
-  signUpload,
-} from "../features/catalog/media";
 import { requireAdmin, toggle } from "../features/admin/admin.service";
 import {
-  authenticate,
-  currentUser,
-  logout,
+    authenticate,
+    currentUser,
+    logout,
 } from "../features/auth/auth.service";
 import {
-  deleteCatalogEntry,
-  saveCatalogEntry,
+    deleteCatalogEntry,
+    saveCatalogEntry,
 } from "../features/catalog/catalog.service";
 import {
-  changeStatus,
-  checkout,
-  quote,
-  track,
+    cleanUploads,
+    due,
+    reconcileUploads,
+    signUpload,
+} from "../features/catalog/media";
+import { searchMetaAds } from "../features/competitor/meta-ads";
+import { searchCompetitorProducts } from "../features/competitor/web-search";
+import { ImportService } from "../features/imports/import.service";
+import {
+    changeStatus,
+    checkout,
+    deleteOrder,
+    quote,
+    track,
 } from "../features/orders/orders.service";
 import { submitReview } from "../features/reviews/reviews.service";
 import { submitTicket } from "../features/support/support.service";
-import { ImportService } from "../features/imports/import.service";
 import { shopView } from "./shop-view";
 
 interface ActionResult {
@@ -47,6 +50,16 @@ export class ShopService {
 
   async execute(body: ActionBody, token: string): Promise<ActionResult> {
     const { action } = body;
+    if (action === "metaAdsSearch") {
+      const snapshot = await this.repository.getSnapshot();
+      requireAdmin(currentUser(snapshot, token));
+      return { data: await searchMetaAds(body) };
+    }
+    if (action === "competitorWebSearch") {
+      const snapshot = await this.repository.getSnapshot();
+      requireAdmin(currentUser(snapshot, token));
+      return { data: await searchCompetitorProducts(body) };
+    }
     if (action === "quote") {
       const snapshot = await this.repository.getSnapshot();
       return { data: quote(snapshot, body) };
@@ -65,6 +78,7 @@ export class ShopService {
       action === "importCommit" ||
       action === "importRetry" ||
       action === "importSync" ||
+      action === "importSeoAeo" ||
       action === "importDeleteJob"
     ) {
       const snapshot = await this.repository.getSnapshot();
@@ -84,6 +98,8 @@ export class ShopService {
           return { data: await this.imports.retryFailed(body) };
         case "importSync":
           return { data: await this.imports.syncImported(body) };
+        case "importSeoAeo":
+          return { data: await this.imports.prepareSeoAeo() };
       }
     }
 
@@ -122,7 +138,8 @@ export class ShopService {
           break;
         case "delete":
           requireAdmin(user);
-          deleteCatalogEntry(store, body);
+          if (body.group === "orders") deleteOrder(store, body);
+          else deleteCatalogEntry(store, body);
           break;
         case "toggle":
           requireAdmin(user);

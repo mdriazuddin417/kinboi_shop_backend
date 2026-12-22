@@ -93,6 +93,20 @@ export function changeStatus(store: OrderStore, body: ActionBody, user?: User) {
   return order;
 }
 
+export function deleteOrder(store: OrderStore, body: ActionBody) {
+  const order = store.orders.find((entry) => entry.id === body.id);
+  if (!order) throw new BadRequestException("Order not found");
+
+  if (order.status === "Pending" || order.status === "Confirmed") {
+    for (const item of order.items) {
+      const product = store.products.find((entry) => entry.id === item.id);
+      if (product) changeStock(product, item.variant, item.qty);
+    }
+  }
+
+  store.orders.splice(store.orders.indexOf(order), 1);
+}
+
 export function deliveredSales(
   orders: Order[],
   previousSales?: Record<string, number>,

@@ -8,12 +8,13 @@ import { saveCatalogEntry } from "../catalog/catalog.service";
 import { reconcileUploads, type Upload } from "../catalog/media";
 import { copySupplierMedia, hasCloudinaryConfig } from "./media-importer";
 import {
-  LoginError,
-  SourceSession,
-  categoryPage,
-  productPage,
-  sourceUrl,
-  type Preview,
+    LoginError,
+    SourceSession,
+    categoryPage,
+    productPage,
+    sourceUrl,
+    trendPage,
+    type Preview,
 } from "./source";
 
 const pricingRuleSchema = z.object({
@@ -36,7 +37,7 @@ const optionsSchema = z.object({
 });
 
 const previewRequestSchema = z.object({
-  mode: z.enum(["single", "bulk", "category"]),
+  mode: z.enum(["single", "bulk", "category", "trending"]),
   input: z.string().trim().min(1).max(30000),
   limit: z.number().int().min(1).max(100).default(20),
   pricing: pricingSchema,
@@ -99,7 +100,7 @@ export interface ImportJob {
   _id: string;
   createdAt: number;
   updatedAt: number;
-  mode: "single" | "bulk" | "category";
+  mode: "single" | "bulk" | "category" | "trending";
   input: string;
   limit: number;
   pricing: ImportPricing;
@@ -227,7 +228,7 @@ export class ImportService {
   }
 
   private async collectUrls(
-    mode: "single" | "bulk" | "category",
+    mode: "single" | "bulk" | "category" | "trending",
     input: string,
     limit: number,
   ): Promise<{ urls: string[]; errors: string[] }> {
@@ -258,6 +259,13 @@ export class ImportService {
         );
       }
       return { urls: [...seen], errors };
+    }
+
+    if (mode === "trending") {
+      const trendUrl = sourceUrl(input, "trend");
+      const $ = await this.session.read(trendUrl, "trend", true);
+      const urls = trendPage($).slice(0, limit);
+      return { urls, errors };
     }
 
     // Category import with pagination
@@ -683,5 +691,38 @@ export class ImportService {
       changes,
       errors,
     };
+  }
+
+  async prepareSeoAeo() {
+    return this.repository.update((store) => {
+      const imported = store.products.filter((product) =>
+        product.source_item?.startsWith("https://resellkori.com/product/"),
+      );
+      for (const product of imported) {
+        const title = `${product.name} | Kinboi Shop`.replace(/\s+/g, " ");
+        const facts = (product.details || product.description)
+          .replace(/\s+/g, " ")
+          .trim();
+        const meta = `Buy ${product.name} in Bangladesh for ৳${product.price.toLocaleString("en-US")}. ${facts}`
+          .replace(/\s+/g, " ")
+          .slice(0, 170);
+        product.seoTitle = title.slice(0, 70);
+        product.seoDescription = meta;
+        product.faqs = [
+          {
+            question: `What is the price of ${product.name}?`,
+            answer: `The listed price is ৳${product.price.toLocaleString("en-US")} (BDT).`,
+          },
+          {
+            question: `What is ${product.name}?`,
+            answer: `${product.name} is listed in ${product.category}. ${facts}`.slice(0, 600),
+          },
+        ];
+      }
+      return {
+        updated: imported.length,
+        active: imported.filter((product) => product.active).length,
+      };
+    });
   }
 }

@@ -4,7 +4,7 @@ import { CookieJar } from "tough-cookie";
 const origin = "https://resellkori.com";
 export function sourceUrl(
   value: string,
-  kind: "product" | "category" | "media" = "product",
+  kind: "product" | "category" | "trend" | "media" = "product",
 ) {
   let url: URL;
   try {
@@ -27,9 +27,11 @@ export function sourceUrl(
       ? /^\/product\/[^/]+$/.test(path)
       : kind === "category"
         ? /^\/product-category\/[^/]+(?:\/[^/]+)*$/.test(path)
-        : /^\/wp-content\/uploads\/.+\.(jpe?g|png|gif|webp|avif|mp4|webm|mov)$/i.test(
-            path,
-          );
+        : kind === "trend"
+          ? path === "/best-trendy-products-to-resell"
+          : /^\/wp-content\/uploads\/.+\.(jpe?g|png|gif|webp|avif|mp4|webm|mov)$/i.test(
+              path,
+            );
   if (!valid || value.length > 2048) {
     throw new Error("Invalid ResellKori " + kind + " link.");
   }
@@ -48,7 +50,7 @@ export class SourceSession {
     form?: URLSearchParams,
     account = true,
     redirects = 0,
-    kind: "product" | "category" | "other" = "other",
+    kind: "product" | "category" | "trend" | "other" = "other",
   ): Promise<string> {
     const headers = new Headers({
       cookie: account ? await this.cookies.getCookieString(url) : "",
@@ -137,7 +139,7 @@ export class SourceSession {
 
   async read(
     url: string,
-    kind: "product" | "category" = "product",
+    kind: "product" | "category" | "trend" = "product",
     account = false,
   ) {
     const link = sourceUrl(url, kind);
@@ -181,6 +183,16 @@ export function categoryPage($:CheerioAPI){
   if(!urls.size) throw new Error("No product links found in this category.");
   const next=safeLink($("link[rel=next], a.next.page-numbers, a.wd-products-load-more").first().attr("href"),"category");
   return {urls:[...urls],next};
+}
+
+export function trendPage($: CheerioAPI) {
+  const urls = new Set<string>();
+  $(".wd-products .wd-entities-title a, .wd-products a.woocommerce-LoopProduct-link, .wd-products .product-image-link").each((_, element) => {
+    const link = safeLink($(element).attr("href"), "product");
+    if (link) urls.add(link);
+  });
+  if (!urls.size) throw new Error("No trend product links found on this ResellKori page.");
+  return [...urls];
 }
 
 type Media={type:"image"|"video";url:string};

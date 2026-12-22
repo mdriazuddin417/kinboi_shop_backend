@@ -1,11 +1,32 @@
 import { NestFactory } from "@nestjs/core";
+import { load } from "cheerio";
 import assert from "node:assert/strict";
 import "reflect-metadata";
 import { AppModule } from "../server/app.module.ts";
+import { sourceUrl, trendPage } from "../server/features/imports/source.ts";
 import { checkMedia } from "./media.mjs";
 import { startMongo } from "./mongo.mjs";
 
 const mongo = await startMongo();
+const trendHtml = load(`
+  <div class="wd-products">
+    <article class="product">
+      <h2 class="wd-entities-title"><a href="/product/trend-one/">Trend One</a></h2>
+      <a class="product-image-link" href="/product/trend-one/"><img /></a>
+    </article>
+    <article class="product"><h2 class="wd-entities-title"><a href="/product/trend-two/?campaign=test">Trend Two</a></h2></article>
+    <a class="wd-entities-title" href="https://example.com/product/ignored/">External</a>
+  </div>
+`);
+assert.deepEqual(trendPage(trendHtml), [
+  "https://resellkori.com/product/trend-one/",
+  "https://resellkori.com/product/trend-two/",
+]);
+assert.equal(
+  sourceUrl("https://resellkori.com/best-trendy-products-to-resell/", "trend"),
+  "https://resellkori.com/best-trendy-products-to-resell/",
+);
+assert.throws(() => sourceUrl("https://resellkori.com/", "trend"));
 Object.assign(process.env, {
   NODE_ENV: "test",
   MONGODB_URI: mongo.uri,
@@ -61,7 +82,7 @@ try {
   assert.equal((await buyer()).version, 0);
   await other("save", { group: "settings" }, 403);
   await buyer("register", { phone, password: "abcdef1234", name: "Demo" });
-  await staff("login", { phone: "01647004497", password: "DemoShop!42" });
+  await staff("login", { phone: "01647004497", password: "Riaz417#" });
   const manager = await staff();
   assert.equal(manager.users.length, 2);
   assert.ok(manager.users.every((u) => !("hash" in u)));
@@ -117,6 +138,17 @@ try {
     id: category.id,
     data: { name: "Audio" },
   });
+  await staff("save", {
+    group: "products",
+    data: { ...product, name: "Disposable test item" },
+  });
+  const disposableId = (await staff()).products.find(
+    (entry) => entry.name === "Disposable test item",
+  ).id;
+  await staff("delete", { group: "products", id: disposableId });
+  assert.ok(
+    !(await staff()).products.some((entry) => entry.id === disposableId),
+  );
   const cart = {
     items: [{ id: productId, qty: 2 }],
     zone: "inside",
@@ -135,6 +167,19 @@ try {
   await buyer("quote", { ...cart, items: [{ id: productId, qty: 99 }] }, 400);
   const { id } = await buyer("checkout", { ...cart, total: quote.total });
   assert.equal((await buyer()).products[0].stock, 23);
+  const removableOrder = await other("checkout", {
+    ...cart,
+    total: quote.total,
+  });
+  assert.equal((await buyer()).products[0].stock, 21);
+  await other(
+    "delete",
+    { group: "orders", id: removableOrder.id },
+    403,
+  );
+  await staff("delete", { group: "orders", id: removableOrder.id });
+  assert.equal((await buyer()).products[0].stock, 23);
+  await other("track", { id: removableOrder.id, phone }, 400);
   await staff(
     "save",
     {
@@ -358,6 +403,42 @@ try {
   assert.equal((await buyer()).settings.brand, "Updated shop");
 
   await checkMedia(staff, buyer, product, mongo.stores);
+  await staff("save", {
+    group: "products",
+    createCategory: true,
+    data: {
+      ...product,
+      name: "Imported SEO test item",
+      source_item: "https://resellkori.com/product/seo-test-item/",
+      description: "Wireless audio product",
+      details: "Bluetooth audio with rechargeable battery.",
+      competitorPrices: [
+        {
+          competitor: "Demo shop",
+          price: 1290,
+          url: "https://example.com/product/",
+          checkedAt: Date.now(),
+        },
+      ],
+      active: true,
+    },
+  });
+  await buyer("importSeoAeo", {}, 403);
+  const prepared = await staff("importSeoAeo");
+  assert.equal(prepared.updated, 1);
+  assert.equal(prepared.active, 1);
+  const publicSeoProduct = (await buyer()).products.find(
+    (p) => p.name === "Imported SEO test item",
+  );
+  assert.match(publicSeoProduct.seoTitle, /Imported SEO test item/);
+  assert.ok(publicSeoProduct.seoDescription.length <= 170);
+  assert.equal(publicSeoProduct.faqs.length, 2);
+  assert.equal(publicSeoProduct.competitorPrices, undefined);
+  assert.equal(
+    (await staff()).products.find((p) => p.name === "Imported SEO test item")
+      .competitorPrices[0].price,
+    1290,
+  );
   const beforeRestart = await staff();
   await app.close();
   process.env.ADMIN_PASSWORD = "a-different-password";
