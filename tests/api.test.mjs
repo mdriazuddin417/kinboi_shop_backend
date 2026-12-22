@@ -2,6 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "../server/app.module.ts";
+import { checkMedia } from "./media.mjs";
 import { startMongo } from "./mongo.mjs";
 
 const mongo = await startMongo();
@@ -356,6 +357,7 @@ try {
   assert.equal((await buyer()).user.id, customerId);
   assert.equal((await buyer()).settings.brand, "Updated shop");
 
+  await checkMedia(staff, buyer, product, mongo.stores);
   const beforeRestart = await staff();
   await app.close();
   process.env.ADMIN_PASSWORD = "a-different-password";
@@ -364,6 +366,29 @@ try {
   assert.equal((await buyer()).user.id, customerId);
   await buyer("logout");
   assert.equal((await buyer()).user, undefined);
+  // Removing only the manager must leave the rest of the shop intact.
+  await app.close();
+  await mongo.stores.updateOne(
+    { _id: "kinboi" },
+    { $pull: { users: { admin: true } } },
+  );
+  process.env.ADMIN_PASSWORD = "DemoShop!42";
+  await start();
+  await staff("login", {
+    phone: process.env.ADMIN_PHONE,
+    password: process.env.ADMIN_PASSWORD,
+  });
+  const recovered = await staff();
+  assert.equal(recovered.users.filter((u) => u.admin).length, 1);
+  assert.notEqual(recovered.user.id, beforeRestart.user.id);
+  assert.deepEqual(recovered.products, beforeRestart.products);
+  assert.deepEqual(recovered.orders, beforeRestart.orders);
+  assert.ok(recovered.users.some((u) => u.id === customerId));
+  await app.close();
+  delete process.env.ADMIN_PASSWORD;
+  delete process.env.ADMIN_PHONE;
+  await start();
+  assert.deepEqual(await staff(), recovered);
   console.log("All Kinboi API checks passed.");
 } finally {
   try {

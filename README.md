@@ -6,7 +6,7 @@ This NestJS backend runs independently of the storefront. It uses TypeScript, Ex
 
 1. Run `npm ci`.
 2. If you need a new configuration, copy `.env.example` to `.env`. Set `MONGODB_URI` to a reachable MongoDB instance and include the database name.
-3. For a new store, set `ADMIN_PHONE` to an 11-digit Bangladesh mobile number and choose a unique `ADMIN_PASSWORD` of 12 to 100 characters. The first launch creates the shop settings and one manager account. The catalog starts empty. Existing MongoDB stores keep their accounts, products and orders.
+3. Set `ADMIN_PHONE` to an unused 11-digit Bangladesh mobile number and choose a unique `ADMIN_PASSWORD` of 12 to 100 characters for production. Development allows 8 to 100 characters. At startup, the backend creates a manager only when the store has no admin. It preserves existing credentials, customers and catalog data. If the phone is already registered to a customer, startup stops so you can choose another number.
 4. Run `npm run dev` for development or `npm run build` followed by `npm start` for the compiled server. Check `GET /api` at `http://127.0.0.1:4100/api`. The server uses `API_PORT`, then `PORT`, then 4100. The default host is `0.0.0.0`.
 5. Set the frontend's `API_URL` to the backend origin without a trailing slash. Sign in as the manager, add categories and products, then configure the promotion links, contact number, shipping fees and store policies under Settings.
 
@@ -45,9 +45,18 @@ Run `npm test` with the MongoDB server executable `mongod` on your PATH. The sui
 | `quote`, `checkout` | Validate the basket, shipping fee, coupon and total, then reserve stock on checkout |
 | `track`, `status` | Find orders, request returns and apply allowed status changes |
 | `review`, `support` | Submit a product review or a support ticket |
+| `signUpload` | Authorize a single product image or video upload as an administrator |
 | `save`, `delete`, `toggle` | Manage shop records as an administrator |
 
 Checkout accepts an optional `pin` array in latitude, longitude order. Coordinates are validated and retained with the order and appear in authorized order lookups. Include location data in your retention and deletion procedures.
+
+## Product media
+
+Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` in the backend environment for uploads and cleanup. Keep the secret on the server. Manual HTTPS links and local catalog photos work without credentials.
+
+The editor calls `signUpload` with `type` set to `image` or `video`. It sends the returned fields and file directly to Cloudinary. The product retains its required `image` cover and accepts up to 19 extra entries in `media`, for example `[{"type":"video","url":"https://example.com/demo.mp4"}]`. Send an empty array to clear the gallery.
+
+After a product or settings change commits, the server deletes retired uploads it registered for this shop. It checks cover photos, gallery items, options and promotional images for shared references. External links and unregistered assets are left alone. Failed deletions are retried on subsequent product or settings changes. Abandoned drafts become eligible for cleanup after 24 hours. Cleanup processes up to 20 files per change.
 
 ## Product combinations
 

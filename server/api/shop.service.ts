@@ -1,6 +1,12 @@
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import type { ActionBody } from "../common/validation";
 import { StoreRepository } from "../database/store.repository";
+import {
+  cleanUploads,
+  due,
+  reconcileUploads,
+  signUpload,
+} from "../features/catalog/media";
 import { requireAdmin, toggle } from "../features/admin/admin.service";
 import {
   authenticate,
@@ -19,6 +25,7 @@ import {
 } from "../features/orders/orders.service";
 import { submitReview } from "../features/reviews/reviews.service";
 import { submitTicket } from "../features/support/support.service";
+import { ImportService } from "../features/imports/import.service";
 import { shopView } from "./shop-view";
 
 interface ActionResult {
@@ -30,6 +37,7 @@ interface ActionResult {
 export class ShopService {
   constructor(
     @Inject(StoreRepository) private readonly repository: StoreRepository,
+    @Inject(ImportService) private readonly imports: ImportService,
   ) {}
 
   async view(token: string) {
@@ -50,7 +58,39 @@ export class ShopService {
       };
     }
 
-    return this.repository.update(async (store) => {
+    if (
+      action === "importJobs" ||
+      action === "importJob" ||
+      action === "importPreview" ||
+      action === "importCommit" ||
+      action === "importRetry" ||
+      action === "importSync" ||
+      action === "importDeleteJob"
+    ) {
+      const snapshot = await this.repository.getSnapshot();
+      requireAdmin(currentUser(snapshot, token));
+      switch (action) {
+        case "importJobs":
+          return { data: await this.imports.listJobs() };
+        case "importJob":
+          return { data: await this.imports.getJob(String(body.id || "")) };
+        case "importDeleteJob":
+          return { data: await this.imports.deleteJob(String(body.id || "")) };
+        case "importPreview":
+          return { data: await this.imports.createPreview(body) };
+        case "importCommit":
+          return { data: await this.imports.commit(body) };
+        case "importRetry":
+          return { data: await this.imports.retryFailed(body) };
+        case "importSync":
+          return { data: await this.imports.syncImported(body) };
+      }
+    }
+
+    const catalogChange =
+      (action === "save" || action === "delete") &&
+      (body.group === "products" || body.group === "settings");
+    const result = await this.repository.update(async (store) => {
       const user = currentUser(store, token);
       const ok = { ok: true };
       switch (action) {
@@ -73,6 +113,9 @@ export class ShopService {
         case "support":
           submitTicket(store.tickets, body);
           break;
+        case "signUpload":
+          requireAdmin(user);
+          return { data: signUpload(store, body.type) };
         case "save":
           requireAdmin(user);
           saveCatalogEntry(store, body);
@@ -88,7 +131,24 @@ export class ShopService {
         default:
           throw new BadRequestException("Unknown action");
       }
+      if (catalogChange) reconcileUploads(store);
       return { data: ok };
     });
+    // Only delete after the product write commits. Run in the same writer queue
+    // so a concurrent edit that reuses a photo can cancel a pending deletion.
+    if (catalogChange && this.repository.snapshot.uploads?.some(due)) {
+      const pending = await this.repository
+        .update(cleanUploads)
+        .catch(() => true);
+      if (pending)
+        return {
+          data: {
+            ok: true,
+            warning:
+              "Saved. Cloudinary cleanup will retry on the next catalog change.",
+          },
+        };
+    }
+    return result;
   }
 }

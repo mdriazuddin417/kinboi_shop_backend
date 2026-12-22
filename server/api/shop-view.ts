@@ -14,7 +14,17 @@ export function shopView(store: Readonly<Store>, user?: User) {
       ? store.products
       : store.products
           .filter((p) => p.active)
-          .map(({ source_item, ...product }) => product),
+          .map(
+            ({
+              source_item,
+              source_sku,
+              source_cost,
+              source_suggested,
+              source_available,
+              source_synced_at,
+              ...product
+            }) => product,
+          ),
     orders: admin
       ? store.orders
       : store.orders.filter((o) => user && o.user === user.id),

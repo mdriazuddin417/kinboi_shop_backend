@@ -6,7 +6,7 @@ import {
   type OnModuleInit,
 } from "@nestjs/common";
 import { MongoClient, type Collection } from "mongodb";
-import { createStore } from "./create-store";
+import { createAdmin, createStore } from "./create-store";
 import type { Store } from "./store.types";
 
 const STORE_ID = "kinboi";
@@ -28,6 +28,25 @@ export class StoreRepository implements OnModuleInit, OnModuleDestroy {
       this.collection = this.client.db().collection<StoreDocument>("stores");
       const store = await this.collection.findOne({ _id: STORE_ID });
       this.state = this.normalize(store ?? (await this.initializeStore()));
+      if (!this.state.users.some((user) => user.admin)) {
+        const admin = await createAdmin();
+        // A second process may have created the admin since our initial read.
+        await this.collection.updateOne(
+          {
+            _id: STORE_ID,
+            "users.admin": { $ne: true },
+            "users.phone": { $ne: admin.phone },
+          },
+          { $push: { users: admin }, $inc: { version: 1 } },
+        );
+        const latest = await this.collection.findOne({ _id: STORE_ID });
+        if (!latest?.users.some((user) => user.admin)) {
+          throw new Error(
+            "ADMIN_PHONE belongs to an existing customer. Choose an unused admin number.",
+          );
+        }
+        this.state = this.normalize(latest);
+      }
     } catch (error) {
       await this.client.close();
       throw error;
@@ -35,6 +54,7 @@ export class StoreRepository implements OnModuleInit, OnModuleDestroy {
   }
 
   private normalize(store: StoreDocument): StoreDocument {
+    store.users ??= [];
     for (const product of store.products) {
       product.details ??= "";
       product.variants ??= "";
@@ -73,6 +93,10 @@ export class StoreRepository implements OnModuleInit, OnModuleDestroy {
 
   get snapshot(): Readonly<Store> {
     return this.state;
+  }
+
+  get db() {
+    return this.client!.db();
   }
 
   async getSnapshot(): Promise<Readonly<Store>> {

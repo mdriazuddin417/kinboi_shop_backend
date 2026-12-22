@@ -71,18 +71,45 @@ export function optionName(row: {
   return [row.kind, row.color, row.size].filter(Boolean).join(" / ");
 }
 
+const httpsUrl = z
+  .string()
+  .trim()
+  .max(800)
+  .regex(/^https:\/\/[^\s]+$/, "Use an HTTPS URL")
+  .pipe(z.url({ protocol: /^https$/ }));
+const photo = z.union(
+  [
+    httpsUrl,
+    z
+      .string()
+      .trim()
+      .regex(/^\/products\/\d+\.webp$/),
+  ],
+  {
+    error: "Use an HTTPS image or local catalog path",
+  },
+);
+
 export const productSchema = z.object({
   name: title,
   category: title,
   brand: title.optional(),
   source_item: z.string().trim().max(2048).optional(),
-  image: z
-    .string()
-    .max(800)
-    .regex(
-      /^(\/products\/\d+\.webp$|https:\/\/[^\s]+$)/,
-      "Use an HTTPS image or local catalog path",
-    ),
+  source_sku: z.string().trim().max(120).optional(),
+  source_cost: amount.nullable().optional(),
+  source_suggested: amount.nullable().optional(),
+  source_available: z.boolean().nullable().optional(),
+  source_synced_at: z.number().optional(),
+  image: photo,
+  media: z
+    .array(
+      z.discriminatedUnion("type", [
+        z.object({ type: z.literal("image"), url: photo }),
+        z.object({ type: z.literal("video"), url: httpsUrl }),
+      ]),
+    )
+    .max(19)
+    .optional(),
   price: amount.min(1),
   original: amount,
   stock: amount,
