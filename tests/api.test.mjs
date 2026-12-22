@@ -1,6 +1,6 @@
-import "reflect-metadata";
-import assert from "node:assert/strict";
 import { NestFactory } from "@nestjs/core";
+import assert from "node:assert/strict";
+import "reflect-metadata";
 import { AppModule } from "../server/app.module.ts";
 import { checkMedia } from "./media.mjs";
 import { startMongo } from "./mongo.mjs";
@@ -9,8 +9,8 @@ const mongo = await startMongo();
 Object.assign(process.env, {
   NODE_ENV: "test",
   MONGODB_URI: mongo.uri,
-  ADMIN_PHONE: "01700000000",
-  ADMIN_PASSWORD: "DemoShop!42",
+  ADMIN_PHONE: "01647004497",
+  ADMIN_PASSWORD: "Riaz417#",
   COOKIE_SECURE: "false",
 });
 
@@ -55,13 +55,13 @@ try {
   await other("unknown", {}, 400);
   await other(
     "login",
-    { phone: "01700000000", password: "invalidPassword" },
+    { phone: "01647004497", password: "invalidPassword" },
     400,
   );
   assert.equal((await buyer()).version, 0);
   await other("save", { group: "settings" }, 403);
   await buyer("register", { phone, password: "abcdef1234", name: "Demo" });
-  await staff("login", { phone: "01700000000", password: "DemoShop!42" });
+  await staff("login", { phone: "01647004497", password: "DemoShop!42" });
   const manager = await staff();
   assert.equal(manager.users.length, 2);
   assert.ok(manager.users.every((u) => !("hash" in u)));

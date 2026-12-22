@@ -5,7 +5,7 @@ export function defaultSettings() {
     brand: "Kinboi",
     tagline: "পছন্দ হলে কিনবোই!",
     announcement: "Cash on delivery across Bangladesh",
-    contact: "01700000000",
+    contact: "01647004497",
     inside: 50,
     outside: 100,
     headline: "Turn up your sound.",
