@@ -31,7 +31,7 @@ function extractPrice(...values: unknown[]) {
     .join(" ");
 
   const match = text.match(
-    /(?:৳\s*|BDT\s*|Tk\.\s*|Taka\s*)([0-9][0-9,]*(?:\.\d{1,2})?)|([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:৳|BDT|Tk\.?|Taka)/i,
+    /(?:৳\s*|BDT\s*|Tk\.?\s*|Taka\s*)([0-9][0-9,]*(?:\.\d{1,2})?)|([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:৳|BDT|Tk\.?|Taka)/i,
   );
   if (!match) return null;
 
@@ -40,13 +40,27 @@ function extractPrice(...values: unknown[]) {
   return Number.isFinite(amount) && amount > 0 ? Math.round(amount) : null;
 }
 
+function currencyCode(value: unknown, price: unknown) {
+  if (typeof value === "string" && /^[A-Z]{3}$/i.test(value.trim())) {
+    return value.trim().toUpperCase();
+  }
+  const priceText = typeof price === "string" ? price : "";
+  if (/[৳]|\bBDT\b|\bTk\.?\b/i.test(priceText)) return "BDT";
+  if (/[₹]|\bINR\b/i.test(priceText)) return "INR";
+  if (/[€]|\bEUR\b/i.test(priceText)) return "EUR";
+  if (/[£]|\bGBP\b/i.test(priceText)) return "GBP";
+  if (/\$|\bUSD\b/i.test(priceText)) return "USD";
+  return "BDT";
+}
+
 async function searchSerpApi(query: string): Promise<SearchResult[] | null> {
   const key = process.env.SERPAPI_KEY?.trim();
   if (!key) return null;
 
   const url = new URL("https://serpapi.com/search.json");
-  url.searchParams.set("engine", "google_shopping");
+  url.searchParams.set("engine", "google");
   url.searchParams.set("q", `${query} price Bangladesh`);
+  // Google Search supports Bangladesh; the Shopping engine does not.
   url.searchParams.set("gl", "bd");
   url.searchParams.set("hl", "bn");
   url.searchParams.set("num", "20");
@@ -63,22 +77,20 @@ async function searchSerpApi(query: string): Promise<SearchResult[] | null> {
     );
   }
 
-  const rows = Array.isArray(data.shopping_results)
-    ? data.shopping_results
+  const rows = Array.isArray(data.organic_results)
+    ? data.organic_results
     : [];
   return rows.slice(0, 20).map((row: any): SearchResult => {
     const price =
-      typeof row.extracted_price === "number"
-        ? Math.round(row.extracted_price)
-        : extractPrice(row.price, row.title, row.snippet);
+      extractPrice(row.price, row.title, row.snippet);
     return {
       title: String(row.title || "Competitor product").slice(0, 180),
-      source: String(row.source || row.merchant || "Google Shopping").slice(0, 120),
-      link: absoluteHttpsUrl(row.link),
+      source: String(row.source || row.merchant || "Google Search").slice(0, 120),
+      link: absoluteHttpsUrl(row.link || row.product_link),
       snippet: String(row.snippet || row.delivery || "").slice(0, 500),
       image: absoluteHttpsUrl(row.thumbnail),
       price,
-      currency: String(row.currency || "BDT").slice(0, 12),
+      currency: currencyCode(row.currency, [row.price, row.title, row.snippet].join(" ")),
     };
   });
 }
@@ -100,7 +112,7 @@ export async function searchCompetitorProducts(body: ActionBody) {
   }
 
   return {
-    provider: "Google Shopping",
+    provider: "Google Search · Bangladesh",
     results: serp.filter((row: SearchResult) => row.link),
   };
 }

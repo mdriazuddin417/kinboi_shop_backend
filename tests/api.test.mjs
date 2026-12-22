@@ -3,6 +3,7 @@ import { load } from "cheerio";
 import assert from "node:assert/strict";
 import "reflect-metadata";
 import { AppModule } from "../server/app.module.ts";
+import { searchCompetitorProducts } from "../server/features/competitor/web-search.ts";
 import { sourceUrl, trendPage } from "../server/features/imports/source.ts";
 import { checkMedia } from "./media.mjs";
 import { startMongo } from "./mongo.mjs";
@@ -34,6 +35,36 @@ Object.assign(process.env, {
   ADMIN_PASSWORD: "Riaz417#",
   COOKIE_SECURE: "false",
 });
+
+const originalFetch = globalThis.fetch;
+const originalSerpApiKey = process.env.SERPAPI_KEY;
+process.env.SERPAPI_KEY = "test-serpapi-key";
+globalThis.fetch = async (input) => {
+  const searchUrl = new URL(String(input));
+  assert.equal(searchUrl.searchParams.get("engine"), "google");
+  assert.equal(searchUrl.searchParams.get("gl"), "bd");
+  assert.equal(searchUrl.searchParams.get("hl"), "bn");
+  assert.match(searchUrl.searchParams.get("q"), /price Bangladesh/);
+  return new Response(JSON.stringify({
+    organic_results: [{
+      title: "Headphones at local shop",
+      source: "Local shop",
+      link: "https://shop.example/products/headphones",
+      snippet: "Price: ৳1,250",
+    }],
+  }), { status: 200, headers: { "content-type": "application/json" } });
+};
+try {
+  const search = await searchCompetitorProducts({ searchTerms: "headphones" });
+  assert.equal(search.provider, "Google Search · Bangladesh");
+  assert.equal(search.results[0].price, 1250);
+  assert.equal(search.results[0].currency, "BDT");
+  assert.equal(search.results[0].link, "https://shop.example/products/headphones");
+} finally {
+  globalThis.fetch = originalFetch;
+  if (originalSerpApiKey === undefined) delete process.env.SERPAPI_KEY;
+  else process.env.SERPAPI_KEY = originalSerpApiKey;
+}
 
 let app, url;
 async function start() {
