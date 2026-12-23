@@ -32,7 +32,7 @@ import { notifyNewOrderWhatsApp } from "../features/orders/whatsapp";
 import { submitReview } from "../features/reviews/reviews.service";
 import { submitTicket } from "../features/support/support.service";
 import { homeView } from "./home-view";
-import { shopView } from "./shop-view";
+import { publicProducts, shopView } from "./shop-view";
 
 interface ActionResult {
   data: unknown;
@@ -54,6 +54,14 @@ export class ShopService {
   async home(options: { limit?: number; section?: string } = {}) {
     const store = await this.repository.getSnapshot();
     return homeView(store, options);
+  }
+
+  async products() {
+    const store = await this.repository.getSnapshot();
+    return {
+      version: store.version,
+      products: publicProducts(store),
+    };
   }
 
   async execute(body: ActionBody, token: string): Promise<ActionResult> {

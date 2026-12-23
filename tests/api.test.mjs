@@ -180,6 +180,33 @@ try {
   assert.ok(
     !(await staff()).products.some((entry) => entry.id === disposableId),
   );
+  await staff("save", {
+    group: "products",
+    data: {
+      ...product,
+      name: "Hidden inactive item",
+      active: false,
+      source_cost: 999,
+    },
+  });
+  const hiddenId = (await staff()).products.find(
+    (entry) => entry.name === "Hidden inactive item",
+  ).id;
+  const publicProductsRes = await fetch(url + "/products");
+  assert.equal(publicProductsRes.status, 200);
+  const publicProductsData = await publicProductsRes.json();
+  assert.ok(Array.isArray(publicProductsData.products));
+  assert.ok(publicProductsData.products.length > 0);
+  assert.ok(publicProductsData.products.every((entry) => entry.active));
+  assert.ok(
+    !publicProductsData.products.some((entry) => entry.id === hiddenId),
+  );
+  assert.ok(
+    publicProductsData.products.every(
+      (entry) => !("source_cost" in entry) && !("competitorPrices" in entry),
+    ),
+  );
+  await staff("delete", { group: "products", id: hiddenId });
   const cart = {
     items: [{ id: productId, qty: 2 }],
     zone: "inside",

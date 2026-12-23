@@ -44,6 +44,12 @@ export class ShopController {
     });
   }
 
+  @Get("products")
+  @Header("Cache-Control", "public, max-age=0, must-revalidate")
+  products() {
+    return this.shop.products();
+  }
+
   @Post()
   async post(
     @Req() req: Request,
