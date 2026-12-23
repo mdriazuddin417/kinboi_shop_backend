@@ -68,6 +68,11 @@ function saveProduct(store: Store, body: ActionBody) {
   }
   saveEntry(store.products, current, {
     ...data,
+    ...(current?.createdAt !== undefined
+      ? { createdAt: data.createdAt ?? current.createdAt }
+      : !current
+        ? { createdAt: data.createdAt ?? Date.now() }
+        : {}),
     id: current?.id ?? randomUUID(),
   });
 }

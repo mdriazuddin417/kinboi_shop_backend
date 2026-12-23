@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import type { ActionBody } from "../common/validation";
 import { StoreRepository } from "../database/store.repository";
-import { requireAdmin, toggle } from "../features/admin/admin.service";
+import { requireAdmin, toggle, togglePlacement } from "../features/admin/admin.service";
 import {
     authenticate,
     currentUser,
@@ -26,9 +26,12 @@ import {
     deleteOrder,
     quote,
     track,
+    type Order,
 } from "../features/orders/orders.service";
+import { notifyNewOrderWhatsApp } from "../features/orders/whatsapp";
 import { submitReview } from "../features/reviews/reviews.service";
 import { submitTicket } from "../features/support/support.service";
+import { homeView } from "./home-view";
 import { shopView } from "./shop-view";
 
 interface ActionResult {
@@ -46,6 +49,11 @@ export class ShopService {
   async view(token: string) {
     const store = await this.repository.getSnapshot();
     return shopView(store, currentUser(store, token));
+  }
+
+  async home(options: { limit?: number; section?: string } = {}) {
+    const store = await this.repository.getSnapshot();
+    return homeView(store, options);
   }
 
   async execute(body: ActionBody, token: string): Promise<ActionResult> {
@@ -145,12 +153,19 @@ export class ShopService {
           requireAdmin(user);
           toggle(store, body);
           break;
+        case "togglePlacement":
+          requireAdmin(user);
+          return { data: togglePlacement(store, body) };
         default:
           throw new BadRequestException("Unknown action");
       }
       if (catalogChange) reconcileUploads(store);
       return { data: ok };
     });
+    // Fire-and-forget WhatsApp alert only after the order has committed to storage.
+    if (action === "checkout" && result.data) {
+      void notifyNewOrderWhatsApp(result.data as Order);
+    }
     // Only delete after the product write commits. Run in the same writer queue
     // so a concurrent edit that reuses a photo can cancel a pending deletion.
     if (catalogChange && this.repository.snapshot.uploads?.some(due)) {

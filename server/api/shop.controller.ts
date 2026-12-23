@@ -7,6 +7,7 @@ import {
   Header,
   Inject,
   Post,
+  Query,
   Req,
   Res,
 } from "@nestjs/common";
@@ -32,6 +33,15 @@ export class ShopController {
   @Header("Cache-Control", "private, no-store")
   get(@Req() req: Request) {
     return this.shop.view(requestToken(req));
+  }
+
+  @Get("home")
+  @Header("Cache-Control", "public, max-age=0, must-revalidate")
+  home(@Query("limit") limit?: string, @Query("section") section?: string) {
+    return this.shop.home({
+      limit: limit ? Number(limit) : undefined,
+      section: section || undefined,
+    });
   }
 
   @Post()

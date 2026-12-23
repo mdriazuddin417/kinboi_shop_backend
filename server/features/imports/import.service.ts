@@ -33,7 +33,7 @@ const optionsSchema = z.object({
   createCategory: z.boolean().default(true),
   skipDuplicates: z.boolean().default(true),
   saveAsDraft: z.boolean().default(false),
-  markFeatured: z.boolean().default(true),
+  markFeatured: z.boolean().default(false),
 });
 
 const previewRequestSchema = z.object({
@@ -497,7 +497,7 @@ export class ImportService {
         const productData = {
           name: edited.name,
           category: edited.category,
-          brand: edited.brand?.trim() || "Kinboi",
+          ...(edited.brand?.trim() ? { brand: edited.brand.trim() } : {}),
           source_item: jobItem.url,
           ...(jobItem.preview.sku ? { source_sku: jobItem.preview.sku } : {}),
           source_cost: jobItem.buyPrice,
@@ -516,6 +516,10 @@ export class ImportService {
           ...(normalizedOptions?.length ? { options: normalizedOptions } : {}),
           variants: "",
           featured: effectiveOptions.markFeatured,
+          hotDeal: false,
+          newArrival: false,
+          bestSeller: false,
+          createdAt: Date.now(),
           active: !effectiveOptions.saveAsDraft,
         };
 

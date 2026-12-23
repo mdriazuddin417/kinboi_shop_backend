@@ -240,9 +240,34 @@ export function productPage($:CheerioAPI,account:boolean) {
   const description=summary||details||$('meta[name=description]').attr("content")||"";
   const category=$('.summary .posted_in a, .woocommerce-breadcrumb a[href*="/product-category/"]').last().text().trim()||String(structured.category||"");
   const sku=$(".summary .sku, .product_meta .sku").first().text().trim();
-  const brand = $(
-    ".summary .posted_in a[rel='brand'], .wd-product-brands img, .product-brand a",
+  const brandNode = $(
+    ".summary .posted_in a[rel='brand'], .wd-product-brands img, .product-brand a, .product_meta a[href*='/brand/'], [itemprop='brand'], .woocommerce-product-attributes-item--attribute_pa_brand td, .woocommerce-product-attributes-item--attribute_brand td",
   ).first();
+  let attrBrand = "";
+  $(".woocommerce-product-attributes tr, table.shop_attributes tr").each((_, tr) => {
+    if (attrBrand) return;
+    const th = normalize($(tr).find("th").text());
+    if (/^(brand|ব্র্যান্ড)$/i.test(th)) {
+      attrBrand = normalize($(tr).find("td").text());
+    }
+  });
+  const structuredBrand =
+    typeof structured.brand === "string"
+      ? structured.brand
+      : structured.brand &&
+          typeof structured.brand === "object" &&
+          typeof (structured.brand as { name?: unknown }).name === "string"
+        ? (structured.brand as { name: string }).name
+        : "";
+  const extractedBrand = normalize(
+    brandNode.attr("alt") ||
+      brandNode.attr("content") ||
+      brandNode.text() ||
+      attrBrand ||
+      structuredBrand ||
+      $('meta[property="product:brand"]').attr("content") ||
+      "",
+  );
   const summaryRawText = normalize($(".summary").first().text());
   const banglaStock = summaryRawText.match(/স্টক[:\s]*([^\n]+)/)?.[1]?.trim() || "";
   const stockText = normalize($(".summary .stock").first().text()) || banglaStock;
@@ -339,7 +364,7 @@ export function productPage($:CheerioAPI,account:boolean) {
   return {
     name,
     sku: /^n\/a$/i.test(sku) ? "" : sku,
-    brand: brand.attr("alt") || brand.text().trim(),
+    brand: extractedBrand,
     category,
     description: description.slice(0, 2000),
     details:

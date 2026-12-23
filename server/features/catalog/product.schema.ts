@@ -162,6 +162,10 @@ export const productSchema = z.object({
       "Use one Option|image URL per line",
     )
     .optional(),
+  createdAt: z.number().int().positive().optional(),
+  hotDeal: z.boolean().optional(),
+  newArrival: z.boolean().optional(),
+  bestSeller: z.boolean().optional(),
   featured: z.boolean(),
   active: z.boolean(),
 });
