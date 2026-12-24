@@ -90,6 +90,19 @@ const photo = z.union(
   },
 );
 
+export const marginAlertSchema = z.object({
+  flagged: z.boolean(),
+  currentMarginPercent: z.number().finite(),
+  minMarginPercent: z.number().finite(),
+  cost: amount,
+  price: amount,
+  recommendedPrice: amount,
+  reason: z.string().trim().max(300),
+  updatedAt: z.number().int().positive(),
+});
+
+export type MarginAlert = z.infer<typeof marginAlertSchema>;
+
 export const productSchema = z.object({
   name: title,
   category: title,
@@ -100,6 +113,7 @@ export const productSchema = z.object({
   source_suggested: amount.nullable().optional(),
   source_available: z.boolean().nullable().optional(),
   source_synced_at: z.number().optional(),
+  marginAlert: marginAlertSchema.nullable().optional(),
   image: photo,
   media: z
     .array(

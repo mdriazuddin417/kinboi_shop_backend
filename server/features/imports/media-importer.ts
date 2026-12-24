@@ -38,10 +38,13 @@ async function downloadMedia(url: string, type: "image" | "video") {
   if (!res.ok) {
     throw new Error(`Failed to download supplier media (HTTP ${res.status}).`);
   }
+  if (!res.body) {
+    throw new Error("Empty supplier media response.");
+  }
   const limit = type === "video" ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
   let size = 0;
   const chunks: Buffer[] = [];
-  for await (const chunk of res.body!) {
+  for await (const chunk of res.body) {
     size += chunk.length;
     if (size > limit) {
       throw new Error(`Supplier ${type} exceeds size limit.`);
@@ -156,18 +159,26 @@ export async function copySupplierMedia(
   }
 
   const copied: { type: "image" | "video"; url: string }[] = [];
-  for (const item of ordered) {
-    const url = await transfer(item.url, item.type);
-    copied.push({ type: item.type, url });
+  for (let i = 0; i < ordered.length; i += 3) {
+    const batch = ordered.slice(i, i + 3);
+    const urls = await Promise.all(
+      batch.map((item) => transfer(item.url, item.type)),
+    );
+    batch.forEach((item, idx) => copied.push({ type: item.type, url: urls[idx] }));
   }
-  for (const imgUrl of optionImages) {
-    if (!imgUrl) continue;
-    try {
-      const transferred = await transfer(imgUrl, "image");
-      optionImageMap.set(imgUrl, transferred);
-    } catch {
-      optionImageMap.set(imgUrl, "");
-    }
+  const uniqueOptionImages = [...new Set(optionImages.filter(Boolean))];
+  for (let i = 0; i < uniqueOptionImages.length; i += 3) {
+    const batch = uniqueOptionImages.slice(i, i + 3);
+    await Promise.all(
+      batch.map(async (imgUrl) => {
+        try {
+          const transferred = await transfer(imgUrl, "image");
+          optionImageMap.set(imgUrl, transferred);
+        } catch {
+          optionImageMap.set(imgUrl, "");
+        }
+      }),
+    );
   }
 
   return {

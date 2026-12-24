@@ -13,6 +13,7 @@ export function publicProducts(store: Readonly<Store>) {
         source_suggested,
         source_available,
         source_synced_at,
+        marginAlert,
         competitorPrices,
         ...product
       }) => product,

@@ -6,6 +6,10 @@ import type { ActionBody } from "../../common/validation";
 import type { Store } from "../../database/store.types";
 import { settingsSchema } from "../settings/settings.schema";
 import {
+  applyMarginGuardToProduct,
+  getMarginGuardConfig,
+} from "../imports/margin-guard";
+import {
   categorySchema,
   couponSchema,
   type Category,
@@ -66,7 +70,7 @@ function saveProduct(store: Store, body: ActionBody) {
   ) {
     throw new BadRequestException("Choose a category");
   }
-  saveEntry(store.products, current, {
+  const nextProduct: Product = {
     ...data,
     ...(current?.createdAt !== undefined
       ? { createdAt: data.createdAt ?? current.createdAt }
@@ -74,7 +78,12 @@ function saveProduct(store: Store, body: ActionBody) {
         ? { createdAt: data.createdAt ?? Date.now() }
         : {}),
     id: current?.id ?? randomUUID(),
-  });
+  };
+  if (nextProduct.source_cost !== null && nextProduct.source_cost !== undefined) {
+    const { minMarginPercent, mode } = getMarginGuardConfig(store.settings);
+    applyMarginGuardToProduct(nextProduct, minMarginPercent, mode);
+  }
+  saveEntry(store.products, current, nextProduct);
 }
 
 function saveCategory(store: Store, body: ActionBody) {

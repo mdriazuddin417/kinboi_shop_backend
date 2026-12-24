@@ -14,6 +14,7 @@ import {
 import type { Request, Response } from "express";
 import { ZodError } from "zod";
 import type { ActionBody } from "../common/validation";
+import { extractMetaContext } from "../features/analytics/meta-capi";
 import {
   SESSION_DURATION_MS,
   tokenDigest,
@@ -60,6 +61,22 @@ export class ShopController {
     return result.data;
   }
 
+  @Get("admin/profit")
+  @Header("Cache-Control", "private, no-store")
+  async profit(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+    @Query("days") days?: string,
+  ) {
+    const parsedDays = days ? Number(days) : undefined;
+    const result = await this.shop.profitDashboard(
+      requestToken(req),
+      parsedDays,
+    );
+    res.setHeader("X-Cache", result.cache);
+    return result.data;
+  }
+
   @Post()
   async post(
     @Req() req: Request,
@@ -79,6 +96,7 @@ export class ShopController {
       const { data, sessionCookie } = await this.shop.execute(
         body,
         requestToken(req),
+        extractMetaContext(req, body),
       );
       // Send cookies only after the corresponding session write has committed.
       if (sessionCookie === null) {

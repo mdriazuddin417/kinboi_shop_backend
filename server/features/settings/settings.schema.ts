@@ -26,6 +26,8 @@ export const settingsSchema = z.object({
   contact: phone,
   returns: description,
   privacy: description,
+  minMarginPercent: z.number().finite().min(0).max(95).optional(),
+  marginGuardMode: z.enum(["flag", "auto_reprice"]).optional(),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
