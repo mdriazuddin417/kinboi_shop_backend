@@ -31,23 +31,33 @@ export class ShopController {
 
   @Get()
   @Header("Cache-Control", "private, no-store")
-  get(@Req() req: Request) {
-    return this.shop.view(requestToken(req));
+  async get(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const result = await this.shop.view(requestToken(req));
+    res.setHeader("X-Cache", result.cache);
+    return result.data;
   }
 
   @Get("home")
   @Header("Cache-Control", "public, max-age=0, must-revalidate")
-  home(@Query("limit") limit?: string, @Query("section") section?: string) {
-    return this.shop.home({
+  async home(
+    @Res({ passthrough: true }) res: Response,
+    @Query("limit") limit?: string,
+    @Query("section") section?: string,
+  ) {
+    const result = await this.shop.home({
       limit: limit ? Number(limit) : undefined,
       section: section || undefined,
     });
+    res.setHeader("X-Cache", result.cache);
+    return result.data;
   }
 
   @Get("products")
   @Header("Cache-Control", "public, max-age=0, must-revalidate")
-  products() {
-    return this.shop.products();
+  async products(@Res({ passthrough: true }) res: Response) {
+    const result = await this.shop.products();
+    res.setHeader("X-Cache", result.cache);
+    return result.data;
   }
 
   @Post()

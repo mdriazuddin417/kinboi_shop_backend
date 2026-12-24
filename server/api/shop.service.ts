@@ -47,20 +47,29 @@ export class ShopService {
   ) {}
 
   async view(token: string) {
-    const store = await this.repository.getSnapshot();
-    return shopView(store, currentUser(store, token));
+    const { store, cache } = await this.repository.getSnapshotWithCache();
+    return {
+      cache,
+      data: shopView(store, currentUser(store, token)),
+    };
   }
 
   async home(options: { limit?: number; section?: string } = {}) {
-    const store = await this.repository.getSnapshot();
-    return homeView(store, options);
+    const { store, cache } = await this.repository.getSnapshotWithCache();
+    return {
+      cache,
+      data: homeView(store, options),
+    };
   }
 
   async products() {
-    const store = await this.repository.getSnapshot();
+    const { store, cache } = await this.repository.getSnapshotWithCache();
     return {
-      version: store.version,
-      products: publicProducts(store),
+      cache,
+      data: {
+        version: store.version,
+        products: publicProducts(store),
+      },
     };
   }
 

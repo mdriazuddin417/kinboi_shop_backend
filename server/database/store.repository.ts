@@ -10,7 +10,20 @@ import { createAdmin, createStore } from "./create-store";
 import type { Store } from "./store.types";
 
 const STORE_ID = "kinboi";
+const DEFAULT_CACHE_TTL_MS = 5_000;
 type StoreDocument = Store & { _id: string };
+export type SnapshotCacheStatus = "HIT" | "MISS" | "REVALIDATED";
+export type CachedSnapshot = {
+  store: Readonly<Store>;
+  cache: SnapshotCacheStatus;
+};
+
+function readCacheTtlMs() {
+  const raw = process.env.STORE_CACHE_TTL_MS;
+  if (raw === undefined || raw === "") return DEFAULT_CACHE_TTL_MS;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_CACHE_TTL_MS;
+}
 
 @Injectable()
 export class StoreRepository implements OnModuleInit, OnModuleDestroy {
@@ -18,6 +31,9 @@ export class StoreRepository implements OnModuleInit, OnModuleDestroy {
   private collection!: Collection<StoreDocument>;
   private state!: StoreDocument;
   private pending = Promise.resolve();
+  private readonly cacheTtlMs = readCacheTtlMs();
+  private lastSyncedAt = 0;
+  private syncing?: Promise<CachedSnapshot>;
 
   async onModuleInit() {
     const uri = process.env.MONGODB_URI;
@@ -47,6 +63,7 @@ export class StoreRepository implements OnModuleInit, OnModuleDestroy {
         }
         this.state = this.normalize(latest);
       }
+      this.lastSyncedAt = Date.now();
     } catch (error) {
       await this.client.close();
       throw error;
@@ -62,22 +79,38 @@ export class StoreRepository implements OnModuleInit, OnModuleDestroy {
     return store;
   }
 
-  private async syncLatest(): Promise<StoreDocument> {
+  private async syncLatest(): Promise<CachedSnapshot> {
+    if (this.syncing) return this.syncing;
+    const work = this.fetchLatest();
+    this.syncing = work;
+    try {
+      return await work;
+    } finally {
+      if (this.syncing === work) this.syncing = undefined;
+    }
+  }
+
+  private async fetchLatest(): Promise<CachedSnapshot> {
     const meta = await this.collection.findOne<{ _id: string; version: number }>(
       { _id: STORE_ID },
       { projection: { version: 1 } },
     );
     if (!meta) {
       this.state = this.normalize(await this.initializeStore());
-      return this.state;
+      this.lastSyncedAt = Date.now();
+      return { store: this.state, cache: "MISS" };
     }
-    if (this.state && meta.version === this.state.version) {
-      return this.state;
+    if (this.state && meta.version <= this.state.version) {
+      this.lastSyncedAt = Date.now();
+      return { store: this.state, cache: "REVALIDATED" };
     }
     const latest = await this.collection.findOne({ _id: STORE_ID });
     if (!latest) throw new Error("Shop document missing");
-    this.state = this.normalize(latest);
-    return this.state;
+    if (!this.state || latest.version > this.state.version) {
+      this.state = this.normalize(latest);
+    }
+    this.lastSyncedAt = Date.now();
+    return { store: this.state, cache: "MISS" };
   }
 
   private async initializeStore() {
@@ -99,9 +132,19 @@ export class StoreRepository implements OnModuleInit, OnModuleDestroy {
     return this.client!.db();
   }
 
+  async getSnapshotWithCache(): Promise<CachedSnapshot> {
+    if (
+      this.state &&
+      this.cacheTtlMs > 0 &&
+      Date.now() - this.lastSyncedAt < this.cacheTtlMs
+    ) {
+      return { store: this.state, cache: "HIT" };
+    }
+    return this.syncLatest();
+  }
+
   async getSnapshot(): Promise<Readonly<Store>> {
-    await this.syncLatest();
-    return this.state;
+    return (await this.getSnapshotWithCache()).store;
   }
 
   update<T>(mutate: (draft: Store) => T | Promise<T>): Promise<T> {
@@ -112,6 +155,7 @@ export class StoreRepository implements OnModuleInit, OnModuleDestroy {
       const result = await mutate(draft);
       await this.commit(draft);
       this.state = draft;
+      this.lastSyncedAt = Date.now();
       return result;
     });
     this.pending = work.then(
@@ -133,6 +177,7 @@ export class StoreRepository implements OnModuleInit, OnModuleDestroy {
       const latest = await this.collection.findOne({ _id: STORE_ID });
       if (!latest) throw new Error("Shop document missing");
       this.state = this.normalize(latest);
+      this.lastSyncedAt = Date.now();
     } catch (cause) {
       throw new InternalServerErrorException("Storage error", { cause });
     }
