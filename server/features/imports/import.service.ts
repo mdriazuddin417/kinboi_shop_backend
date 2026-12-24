@@ -642,7 +642,7 @@ export class ImportService implements OnModuleDestroy {
       return sanitizeJobForClient(job);
     }
 
-    const budgetMs = readBudgetMs("IMPORT_PREVIEW_TIMEOUT_MS", 15_000);
+    const budgetMs = readBudgetMs("IMPORT_PREVIEW_TIMEOUT_MS", 8_000);
     await this.advancePreviewJob(job, budgetMs);
 
     // If 200+ items exceeded the initial HTTP window, continue remaining batches
@@ -799,10 +799,15 @@ export class ImportService implements OnModuleDestroy {
   ): Promise<ImportJob> {
     const deadline = Date.now() + budgetMs;
     const queue = [...(job.pendingCommitItems ?? [])];
+    const commitConcurrency = 3;
 
     while (queue.length > 0 && Date.now() < deadline) {
-      const edited = queue.shift()!;
-      await this.commitOneItem(job, edited, job.options);
+      const batch = queue.splice(0, commitConcurrency);
+      await Promise.all(
+        batch.map((edited) =>
+          this.commitOneItem(job, edited, job.options),
+        ),
+      );
       job.pendingCommitItems = queue;
       job.progress = summarizeJob(job);
       job.updatedAt = Date.now();
@@ -828,6 +833,11 @@ export class ImportService implements OnModuleDestroy {
       options: optionsSchema.optional(),
     });
     const parsed = schema.parse(body);
+    if (this.activeJobs.has(parsed.jobId)) {
+      throw new BadRequestException(
+        "This import job is already processing. Please wait for it to finish.",
+      );
+    }
     const job = await this.jobs.findOne({ _id: parsed.jobId });
     if (!job) throw new BadRequestException("Import job not found");
     const effectiveOptions = parsed.options ?? job.options;
@@ -844,8 +854,16 @@ export class ImportService implements OnModuleDestroy {
     job.updatedAt = Date.now();
     await this.jobs.replaceOne({ _id: job._id }, job);
 
-    const budgetMs = readBudgetMs("IMPORT_COMMIT_TIMEOUT_MS", 15_000);
-    await this.advanceCommitJob(job, budgetMs);
+    // Media downloads + Cloudinary uploads for multiple products can easily exceed
+    // 10-30s proxy timeouts. Hand off immediately to background processing when
+    // uploading media for 3+ items, or use a strict short budget otherwise.
+    const immediateBackground =
+      effectiveOptions.uploadMedia && parsed.items.length > 2;
+
+    if (!immediateBackground) {
+      const budgetMs = readBudgetMs("IMPORT_COMMIT_TIMEOUT_MS", 7_000);
+      await this.advanceCommitJob(job, budgetMs);
+    }
 
     if (job.status === "importing" && job.pendingCommitItems?.length) {
       const jobId = job._id;

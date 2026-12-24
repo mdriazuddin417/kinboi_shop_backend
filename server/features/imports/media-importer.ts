@@ -32,7 +32,7 @@ async function downloadMedia(url: string, type: "image" | "video") {
   const safeUrl = sourceUrl(url, "media");
   const res = await fetch(safeUrl, {
     redirect: "manual",
-    signal: AbortSignal.timeout(type === "video" ? 45000 : 20000),
+    signal: AbortSignal.timeout(type === "video" ? 25000 : 12000),
     headers: { "user-agent": "Mozilla/5.0 KinboiImporter/1.0" },
   });
   if (!res.ok) {
@@ -67,7 +67,7 @@ function uploadBufferToCloudinary(
         public_id,
         resource_type: type,
         overwrite: false,
-        timeout: 60000,
+        timeout: type === "video" ? 45000 : 25000,
       },
       (error, result) => {
         if (error || !result?.secure_url) {
