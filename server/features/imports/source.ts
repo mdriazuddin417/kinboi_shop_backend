@@ -38,6 +38,13 @@ export function sourceUrl(
   return origin + path + (kind === "media" ? "" : "/");
 }
 
+export function hasResellKoriConfig() {
+  return Boolean(
+    process.env.RESELLKORI_PHONE?.trim() &&
+      process.env.RESELLKORI_PASSWORD?.trim(),
+  );
+}
+
 export class LoginError extends Error {}
 
 export class SourceSession {
@@ -51,8 +58,11 @@ export class SourceSession {
     account = true,
     redirects = 0,
     kind: "product" | "category" | "trend" | "other" = "other",
+    attempt = 0,
   ): Promise<string> {
     const headers = new Headers({
+      "user-agent": "Mozilla/5.0 (compatible; KinboiImporter/1.0)",
+      accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
       cookie: account ? await this.cookies.getCookieString(url) : "",
     });
     if (form) {
@@ -60,13 +70,22 @@ export class SourceSession {
       headers.set("referer", origin + "/login/");
       headers.set("x-requested-with", "XMLHttpRequest");
     }
-    const res = await fetch(url, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(18000),
-      headers,
-      method: form ? "POST" : "GET",
-      body: form,
-    });
+    let res: globalThis.Response;
+    try {
+      res = await fetch(url, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(8000),
+        headers,
+        method: form ? "POST" : "GET",
+        body: form,
+      });
+    } catch (err) {
+      if (!form && attempt < 1) {
+        await new Promise((r) => setTimeout(r, 200));
+        return this.request(url, form, account, redirects, kind, attempt + 1);
+      }
+      throw err;
+    }
     if (account) {
       for (const cookie of res.headers.getSetCookie()) {
         await this.cookies.setCookie(cookie, url, { ignoreError: true });
@@ -83,6 +102,10 @@ export class SourceSession {
         }
       }
     }
+    if (!form && attempt < 1 && (res.status === 429 || res.status >= 502)) {
+      await new Promise((r) => setTimeout(r, 250));
+      return this.request(url, form, account, redirects, kind, attempt + 1);
+    }
     if (!res.ok) {
       throw new Error(
         "ResellKori returned HTTP " +
@@ -90,9 +113,10 @@ export class SourceSession {
           ". Check the link or retry later.",
       );
     }
+    if (!res.body) return "";
     let size = 0;
     const chunks: Buffer[] = [];
-    for await (const chunk of res.body!) {
+    for await (const chunk of res.body) {
       size += chunk.length;
       if (size > 6_000_000) throw new Error("Source page too large.");
       chunks.push(Buffer.from(chunk));
@@ -101,8 +125,8 @@ export class SourceSession {
   }
 
   private async authenticate() {
-    const username = process.env.RESELLKORI_PHONE;
-    const password = process.env.RESELLKORI_PASSWORD;
+    const username = process.env.RESELLKORI_PHONE?.trim();
+    const password = process.env.RESELLKORI_PASSWORD?.trim();
     if (!username || !password) {
       throw new LoginError(
         "Set RESELLKORI_PHONE and RESELLKORI_PASSWORD in the backend environment.",
@@ -110,7 +134,14 @@ export class SourceSession {
     }
     const html = await this.request(origin + "/login/");
     const config = html.match(/\bvar RKA\s*=\s*(\{[^;]+\});/)?.[1];
-    const nonce = config && JSON.parse(config).nonce;
+    let nonce: string | undefined;
+    if (config) {
+      try {
+        nonce = JSON.parse(config).nonce;
+      } catch {
+        nonce = undefined;
+      }
+    }
     if (!nonce) {
       throw new LoginError(
         "ResellKori login form unavailable. Check for a verification challenge.",
@@ -120,7 +151,15 @@ export class SourceSession {
       origin + "/wp-admin/admin-ajax.php",
       new URLSearchParams({ action: "rka_login", nonce, username, password }),
     );
-    if (!response.trim().startsWith("{") || !JSON.parse(response).success) {
+    let loginOk = false;
+    if (response.trim().startsWith("{")) {
+      try {
+        loginOk = Boolean(JSON.parse(response).success);
+      } catch {
+        loginOk = false;
+      }
+    }
+    if (!loginOk) {
       throw new LoginError(
         "ResellKori login failed. Check your credentials or sign in to verify your account.",
       );
@@ -191,6 +230,14 @@ export function trendPage($: CheerioAPI) {
     const link = safeLink($(element).attr("href"), "product");
     if (link) urls.add(link);
   });
+  if (!urls.size) {
+    $(".products .wd-entities-title a, .products a.woocommerce-LoopProduct-link, .products .product-image-link, .products .product a[href*='/product/']").each((_, element) => {
+      const href = $(element).attr("href");
+      if (href?.includes("add-to-cart")) return;
+      const link = safeLink(href, "product");
+      if (link) urls.add(link);
+    });
+  }
   if (!urls.size) throw new Error("No trend product links found on this ResellKori page.");
   return [...urls];
 }
